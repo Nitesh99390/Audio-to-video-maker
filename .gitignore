@@ -9,3 +9,5 @@ build/
 android/local.properties
 android/.gradle/
 android/captures/
+android/key.properties
+android/app/*.jks

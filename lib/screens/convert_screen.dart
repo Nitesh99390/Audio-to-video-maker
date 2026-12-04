@@ -133,7 +133,9 @@ class _ConvertScreenState extends State<ConvertScreen> {
     final picked = await EngineService.pickImage(multiple: license.isPro);
     if (picked.isEmpty || !mounted) return;
     for (int i = 0; i < picked.length; i++) {
-      picked[i].cachePath = await EngineService.copyToCache(picked[i].uri, tag: 'bg$i');
+      if (picked[i].cachePath == null || picked[i].cachePath!.isEmpty) {
+        picked[i].cachePath = await EngineService.copyToCache(picked[i].uri, tag: 'bg$i');
+      }
     }
     if (!mounted) return;
     setState(() {
@@ -145,10 +147,12 @@ class _ConvertScreenState extends State<ConvertScreen> {
   Future<void> _pickLogo() async {
     final picked = await EngineService.pickLogo();
     if (picked == null || !mounted) return;
-    final cached = await EngineService.copyToCache(picked.uri, tag: 'logo');
+    final cached = (picked.cachePath != null && picked.cachePath!.isNotEmpty)
+        ? picked.cachePath
+        : await EngineService.copyToCache(picked.uri, tag: 'logo');
     if (!mounted) return;
     setState(() {
-      _settings.logoUri = picked.uri;
+      _settings.logoUri = (cached != null && cached.isNotEmpty) ? 'file://$cached' : picked.uri;
       _settings.logoPath = cached ?? '';
     });
     _save();
@@ -195,7 +199,7 @@ class _ConvertScreenState extends State<ConvertScreen> {
 
     final spec = _settings.toNativeMap(
       audios: _audios.map((e) => e.uri).toList(),
-      images: _images.map((e) => e.uri).toList(),
+      images: _images.map((e) => (e.cachePath != null && e.cachePath!.isNotEmpty) ? 'file://${e.cachePath}' : e.uri).toList(),
       outputName: outName,
       isPro: license.isPro,
     );
@@ -234,24 +238,32 @@ class _ConvertScreenState extends State<ConvertScreen> {
         children: [
           _buildHeader(isPro),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 175),
+            child: Stack(
               children: [
-                _buildStatRow(),
-                const SizedBox(height: 16),
-                if (_converting) ...[
-                  _buildProgressCard(),
-                  const SizedBox(height: 16),
-                ],
-                _buildPreviewCard(isPro),
-                const SizedBox(height: 16),
-                _buildAudioCard(isPro),
-                const SizedBox(height: 16),
-                _buildSettingsCard(),
-                const SizedBox(height: 16),
-                _buildProToolsCard(isPro),
-                const SizedBox(height: 20),
-                _buildGradientCta(),
+                ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 180),
+                  children: [
+                    _buildStatRow(),
+                    const SizedBox(height: 16),
+                    if (_converting) ...[
+                      _buildProgressCard(),
+                      const SizedBox(height: 16),
+                    ],
+                    _buildPreviewCard(isPro),
+                    const SizedBox(height: 16),
+                    _buildAudioCard(isPro),
+                    const SizedBox(height: 16),
+                    _buildSettingsCard(),
+                    const SizedBox(height: 16),
+                    _buildProToolsCard(isPro),
+                  ],
+                ),
+                Positioned(
+                  left: 16,
+                  right: 16,
+                  bottom: 92,
+                  child: _buildGradientCta(),
+                ),
               ],
             ),
           ),
@@ -405,7 +417,7 @@ class _ConvertScreenState extends State<ConvertScreen> {
             title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: AppTheme.textPrimary),
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: AppTheme.textPrimary),
           ),
           const SizedBox(height: 2),
           Text(

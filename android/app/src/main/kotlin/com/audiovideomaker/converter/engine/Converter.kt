@@ -8,6 +8,7 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import java.io.File
 import java.io.FileInputStream
@@ -42,13 +43,22 @@ class Converter(private val context: Context) {
         val startMs = System.currentTimeMillis()
         var audio: AudioPacketSource? = null
         var raf: RandomAccessFile? = null
+        var directPfd: ParcelFileDescriptor? = null
+        var directFos: FileOutputStream? = null
+        var directMediaUri: Uri? = null
+        var directPublicPath: String? = null
         var composer: FrameComposer? = null
         var tmpFile: File? = null
 
         fun elapsed(): Long = System.currentTimeMillis() - startMs
 
-        fun cleanup() {
+        fun cleanup(deleteDirect: Boolean = true) {
             try { audio?.close() } catch (_: Exception) {}
+            try { directFos?.close() } catch (_: Exception) {}
+            try { directPfd?.close() } catch (_: Exception) {}
+            if (deleteDirect && directMediaUri != null) {
+                try { context.contentResolver.delete(directMediaUri!!, null, null) } catch (_: Exception) {}
+            }
             try { raf?.close() } catch (_: Exception) {}
             try { composer?.release() } catch (_: Exception) {}
             try { tmpFile?.delete() } catch (_: Exception) {}
@@ -117,17 +127,62 @@ class Converter(private val context: Context) {
             }
 
             val slideUs = spec.slideSeconds * 1_000_000L
-            val outTmp = File(context.cacheDir, "avm_${System.currentTimeMillis()}.mp4")
-            tmpFile = outTmp
 
-            // Clean up stale temp files from previous runs
-            context.cacheDir.listFiles()
-                ?.filter { it.name.startsWith("avm_") && it.name.endsWith(".mp4") && it.name != outTmp.name }
-                ?.forEach { it.delete() }
+            // Zero-copy direct MediaStore output on Android 10+ (avoids copying huge 2h–10h MP4 twice!)
+            val outChannel = if (Build.VERSION.SDK_INT >= 29) {
+                try {
+                    val cleanName = sanitizeMp4Name(spec.outputName)
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, cleanName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/AudioVideoMaker")
+                        put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    }
+                    val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                    if (uri != null) {
+                        val pfd = context.contentResolver.openFileDescriptor(uri, "rw")
+                        if (pfd != null) {
+                            val fos = FileOutputStream(pfd.fileDescriptor)
+                            // Verify channel is seekable
+                            fos.channel.position(0L)
+                            directMediaUri = uri
+                            directPfd = pfd
+                            directFos = fos
+                            directPublicPath = "${Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES).absolutePath}/AudioVideoMaker/$cleanName"
+                            fos.channel
+                        } else {
+                            try { context.contentResolver.delete(uri, null, null) } catch (_: Exception) {}
+                            null
+                        }
+                    } else {
+                        null
+                    }
+                } catch (_: Exception) {
+                    try { directFos?.close() } catch (_: Exception) {}
+                    try { directPfd?.close() } catch (_: Exception) {}
+                    if (directMediaUri != null) {
+                        try { context.contentResolver.delete(directMediaUri!!, null, null) } catch (_: Exception) {}
+                    }
+                    directFos = null
+                    directPfd = null
+                    directMediaUri = null
+                    directPublicPath = null
+                    null
+                }
+            } else {
+                null
+            } ?: run {
+                val outTmp = File(context.cacheDir, "avm_${System.currentTimeMillis()}.mp4")
+                tmpFile = outTmp
+                context.cacheDir.listFiles()
+                    ?.filter { it.name.startsWith("avm_") && it.name.endsWith(".mp4") && it.name != outTmp.name }
+                    ?.forEach { it.delete() }
+                val fileRaf = RandomAccessFile(outTmp, "rw")
+                raf = fileRaf
+                fileRaf.channel
+            }
 
-            val fileRaf = RandomAccessFile(outTmp, "rw")
-            raf = fileRaf
-            val muxer = Mp4Muxer(fileRaf.channel)
+            val muxer = Mp4Muxer(outChannel)
             val timescale = 1000
             val sampleDelta = timescale / fps
             muxer.start(
@@ -195,13 +250,17 @@ class Converter(private val context: Context) {
 
             fun reportProgress(currentUs: Long, totalUs: Long) {
                 val now = System.currentTimeMillis()
-                if (now - lastReportMs <= 250L || totalUs <= 0L) return
-                val pct = (10 + (currentUs.coerceAtMost(totalUs) * 85L) / totalUs).toInt().coerceIn(10, 95)
+                if (now - lastReportMs <= 250L) return
+                val pct = if (totalUs > 0L) {
+                    (10 + (currentUs.coerceAtMost(totalUs) * 85L) / totalUs).toInt().coerceIn(10, 95)
+                } else {
+                    (10 + ((audioFrames / 200L) % 80L)).toInt().coerceIn(10, 90)
+                }
                 listener.onProgress(pct, stageLabel, now - startMs)
                 lastReportMs = now
             }
 
-            // Phase 1: Intro silence + intro video chunks
+            // Phase 1: Intro
             while (audioTimeUs() < introUs) {
                 if (cancelled) throw InterruptedException()
                 writeChunkVideo()
@@ -215,7 +274,7 @@ class Converter(private val context: Context) {
                 if (wroteAudio) muxer.endChunk()
             }
 
-            // Phase 2: Main audio + video chunks
+            // Phase 2: Main audio
             val totalEstUs = introUs + hintDurationUs + outroUs
             var audioEof = false
             while (!audioEof) {
@@ -239,7 +298,7 @@ class Converter(private val context: Context) {
             audioSrc.close()
             audio = null
 
-            // Phase 3: Outro silence + outro video chunks
+            // Phase 3: Outro
             outroStartUs = audioTimeUs()
             val targetEndUs = outroStartUs + outroUs
             while (audioTimeUs() < targetEndUs) {
@@ -260,7 +319,6 @@ class Converter(private val context: Context) {
                 throw IllegalStateException("No audio frames found in the selected file")
             }
 
-            // Pad trailing video frames to cover audio duration
             while (videoFrames * videoFrameUs < finalAudioUs) {
                 writeVideoFrame()
             }
@@ -268,35 +326,56 @@ class Converter(private val context: Context) {
 
             listener.onProgress(96, "Finalizing file", elapsed())
             muxer.finish()
-            fileRaf.close()
-            raf = null
+            val writtenBytes = muxer.bytesWritten
 
-            if (cancelled) throw InterruptedException()
-
-            listener.onProgress(98, "Saving to gallery", elapsed())
-            val (savedPath, savedUri) = try {
-                saveToMovies(outTmp, spec.outputName)
-            } catch (e: Exception) {
-                throw IllegalStateException(
-                    "Could not save to Movies/AudioVideoMaker: ${e.message ?: "storage permission denied"}",
-                    e
-                )
+            val savedPath: String
+            val savedUri: String?
+            if (directMediaUri != null) {
+                directFos?.close()
+                directFos = null
+                directPfd?.close()
+                directPfd = null
+                if (cancelled) throw InterruptedException()
+                listener.onProgress(99, "Saving to gallery", elapsed())
+                val doneValues = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                context.contentResolver.update(directMediaUri!!, doneValues, null, null)
+                savedPath = directPublicPath ?: ""
+                savedUri = directMediaUri.toString()
+                directMediaUri = null
+            } else {
+                raf?.close()
+                raf = null
+                if (cancelled) throw InterruptedException()
+                listener.onProgress(98, "Saving to gallery", elapsed())
+                val pair = try {
+                    saveToMovies(tmpFile!!, spec.outputName)
+                } catch (e: Exception) {
+                    throw IllegalStateException(
+                        "Could not save to Movies/AudioVideoMaker: ${e.message ?: "storage permission denied"}",
+                        e
+                    )
+                }
+                savedPath = pair.first
+                savedUri = pair.second
+                tmpFile?.delete()
+                tmpFile = null
             }
 
-            outTmp.delete()
-            tmpFile = null
-
             val durationMs = finalAudioUs / 1000L
-            val fileSize = File(savedPath).length().let { if (it > 0L) it else sizeOf(savedUri) }
+            val fileSize = if (writtenBytes > 0L) writtenBytes else {
+                File(savedPath).length().let { if (it > 0L) it else sizeOf(savedUri) }
+            }
             listener.onDone(savedPath, savedUri, durationMs, fileSize, elapsed())
         } catch (_: InterruptedException) {
-            cleanup()
+            cleanup(deleteDirect = true)
             listener.onError("Cancelled")
         } catch (_: OutOfMemoryError) {
-            cleanup()
+            cleanup(deleteDirect = true)
             listener.onError("Out of memory. Try a lower quality or a smaller image.")
         } catch (t: Throwable) {
-            cleanup()
+            cleanup(deleteDirect = true)
             listener.onError(t.message ?: t.toString())
         }
     }
@@ -402,7 +481,7 @@ class Converter(private val context: Context) {
         }
     }
 
-    private fun saveToMovies(tmp: File, name: String): Pair<String, String?> {
+    private fun sanitizeMp4Name(name: String): String {
         var clean = Regex("[\\\\/:*?\"<>|]").replace(name, "_").trim()
         if (clean.isEmpty()) {
             clean = "video_${System.currentTimeMillis()}"
@@ -410,7 +489,11 @@ class Converter(private val context: Context) {
         if (!clean.lowercase(Locale.ROOT).endsWith(".mp4")) {
             clean = "$clean.mp4"
         }
+        return clean
+    }
 
+    private fun saveToMovies(tmp: File, name: String): Pair<String, String?> {
+        val clean = sanitizeMp4Name(name)
         if (Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, clean)

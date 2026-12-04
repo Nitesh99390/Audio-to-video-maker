@@ -20,6 +20,7 @@ class PickedFile {
         name: (m['name'] as String?) ?? 'file',
         size: (m['size'] as num?)?.toInt() ?? 0,
         durationMs: (m['durationMs'] as num?)?.toInt() ?? 0,
+        cachePath: m['cachePath'] as String?,
       );
 }
 

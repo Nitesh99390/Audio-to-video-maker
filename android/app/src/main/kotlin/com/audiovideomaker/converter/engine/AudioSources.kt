@@ -148,7 +148,7 @@ class AacExtractorSource(context: Context, uri: Uri) : AudioPacketSource {
         buf.rewind()
         buf.get(out.data, 0, n)
         out.length = n
-        extractor.advance()
+        extractor.advance(); progressed = true
         return n
     }
 
@@ -265,9 +265,7 @@ class TranscodeSource(
     override fun next(out: AudioPacketSource.Packet): Int {
         val enc = encoder ?: return -1
         while (!encoderDone) {
-            // Avoid 100% CPU spin loop once encoder input is finished
-            val timeoutUs = if (encoderInputDone) 10_000L else 0L
-            val outIdx = enc.dequeueOutputBuffer(encInfo, timeoutUs)
+            val outIdx = enc.dequeueOutputBuffer(encInfo, if (encoderInputDone) 5_000L else 0L)
             if (outIdx >= 0) {
                 val outBuf = enc.getOutputBuffer(outIdx)!!
                 val isConfig = (encInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
@@ -286,10 +284,17 @@ class TranscodeSource(
                 enc.releaseOutputBuffer(outIdx, false)
                 if (isEos) encoderDone = true
                 if (result > 0) return result
-            } else if (!feedEncoder()) {
-                if (!decoderDone) {
-                    pumpDecoder()
-                }
+                continue
+            }
+            var progressed = false
+            while (feedEncoder()) {
+                progressed = true
+            }
+            if (!decoderDone) {
+                if (pumpDecoder()) progressed = true
+            }
+            if (!progressed && !encoderInputDone) {
+                try { Thread.sleep(1) } catch (_: InterruptedException) {}
             }
         }
         return -1
@@ -304,15 +309,15 @@ class TranscodeSource(
             pendingOff = 0
             if (nextBuf == null) {
                 if (!decoderDone) return false
-                val inIdx = enc.dequeueInputBuffer(10_000L)
+                val inIdx = enc.dequeueInputBuffer(0L)
                 if (inIdx < 0) return false
                 enc.queueInputBuffer(inIdx, 0, 0, pcmTimeUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                 encoderInputDone = true
                 return true
             }
         }
-        val inIdx = enc.dequeueInputBuffer(10_000L)
-        if (inIdx < 0) return true
+        val inIdx = enc.dequeueInputBuffer(0L)
+        if (inIdx < 0) return false
         val inBuf = enc.getInputBuffer(inIdx)!!
         val pcm = pendingPcm!!
         val take = minOf(inBuf.capacity(), pcm.size - pendingOff)
@@ -327,30 +332,31 @@ class TranscodeSource(
         return true
     }
 
-    private fun pumpDecoder() {
-        val dec = decoder ?: return
+    private fun pumpDecoder(): Boolean {
+        var progressed = false
+        val dec = decoder ?: return false
         if (!extractorDone) {
-            val inIdx = dec.dequeueInputBuffer(10_000L)
+            val inIdx = dec.dequeueInputBuffer(0L)
             if (inIdx >= 0) {
                 val inBuf = dec.getInputBuffer(inIdx)!!
                 val n = extractor.readSampleData(inBuf, 0)
                 if (n < 0) {
                     dec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                    extractorDone = true
+                    extractorDone = true; progressed = true
                 } else {
                     dec.queueInputBuffer(inIdx, 0, n, extractor.sampleTime, 0)
-                    extractor.advance()
+                    extractor.advance(); progressed = true
                 }
             }
         }
-        if (decoderDone) return
-        val outIdx = dec.dequeueOutputBuffer(decInfo, 10_000L)
+        if (decoderDone) return progressed
+        val outIdx = dec.dequeueOutputBuffer(decInfo, 0L)
         if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
             // Refresh actual output format (critical for HE-AAC/SBR streams)
             readDecoderFormat(force = true)
-            return
+            return true
         }
-        if (outIdx < 0) return
+        if (outIdx < 0) return progressed
         if (decInfo.size > 0) {
             val outBuf = dec.getOutputBuffer(outIdx)!!
             outBuf.position(decInfo.offset)
@@ -363,10 +369,11 @@ class TranscodeSource(
         if ((decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
             decoderDone = true
         }
+        return true
     }
 
     private fun readDecoderFormat(force: Boolean = false) {
-        val dec = decoder ?: return
+        val dec = decoder ?: return false
         if (decChannels < 0 || force) {
             decChannels = try {
                 dec.outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)

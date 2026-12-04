@@ -293,8 +293,17 @@ class MainActivity : FlutterActivity() {
                 } catch (_: Exception) {
                 }
             }
+            val isAudio = requestCode == 7001
+            val kindSnap = pickKind
             Thread {
-                val described = uris.map { describe(it, requestCode == 7001) }
+                val described = uris.mapIndexed { idx, u ->
+                    val map = describe(u, isAudio).toMutableMap()
+                    if (!isAudio) {
+                        val cached = cachePickedImage(u, "${kindSnap}_$idx")
+                        if (cached != null) map["cachePath"] = cached
+                    }
+                    map
+                }
                 main.post { res.success(described) }
             }.start()
             return
@@ -354,6 +363,22 @@ class MainActivity : FlutterActivity() {
 
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    private fun cachePickedImage(uri: Uri, tag: String): String? {
+        return try {
+            val dir = File(cacheDir, "picked").apply { mkdirs() }
+            val cleanTag = Regex("[^A-Za-z0-9_]").replace(tag, "")
+            val outFile = File(dir, "${cleanTag}_${System.currentTimeMillis()}.img")
+            contentResolver.openInputStream(uri)?.use { input ->
+                java.io.FileOutputStream(outFile).use { out ->
+                    input.copyTo(out)
+                }
+            } ?: return null
+            if (outFile.length() > 0L) outFile.absolutePath else null
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun describe(uri: Uri, withDuration: Boolean): Map<String, Any?> {

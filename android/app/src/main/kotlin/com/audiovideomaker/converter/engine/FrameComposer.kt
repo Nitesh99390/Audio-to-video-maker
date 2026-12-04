@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -13,11 +14,15 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.exifinterface.media.ExifInterface
+import java.io.File
+import java.io.FileInputStream
+import java.io.InputStream
 import kotlin.math.max
 import kotlin.math.min
 
@@ -44,7 +49,11 @@ class FrameComposer(
         c.drawColor(Color.BLACK)
 
         val uri = spec.images.getOrNull(index)
-        val src = if (uri != null) decodeScaled(uri, w, h) else defaultBackground()
+        val src = if (uri != null) {
+            decodeScaled(uri, w, h) ?: defaultBackground()
+        } else {
+            defaultBackground()
+        }
         if (src != null) {
             drawBackground(c, src)
             src.recycle()
@@ -68,7 +77,11 @@ class FrameComposer(
         val c = Canvas(bmp)
 
         val uri = spec.images.firstOrNull()
-        val src = if (uri != null) decodeScaled(uri, w / 4, h / 4) else defaultBackground()
+        val src = if (uri != null) {
+            decodeScaled(uri, w / 4, h / 4) ?: defaultBackground()
+        } else {
+            defaultBackground()
+        }
         if (src != null) {
             val tiny = Bitmap.createScaledBitmap(src, max(8, w / 24), max(8, h / 24), true)
             src.recycle()
@@ -237,10 +250,49 @@ class FrameComposer(
         }
     }
 
+    private fun openUriStream(uri: Uri): InputStream? {
+        val scheme = uri.scheme
+        if (scheme == null || scheme == "file") {
+            val path = uri.path ?: return null
+            val f = File(path)
+            if (f.exists()) return FileInputStream(f)
+            return null
+        }
+        return context.contentResolver.openInputStream(uri)
+    }
+
     private fun decodeScaled(uri: Uri, reqW: Int, reqH: Int): Bitmap? {
+        // 1. Prefer ImageDecoder on Android 9+ (supports HEIC, AVIF, WebP, PNG, JPG + auto EXIF rotation)
+        if (Build.VERSION.SDK_INT >= 28) {
+            try {
+                val src = if (uri.scheme == null || uri.scheme == "file") {
+                    val f = File(uri.path ?: "")
+                    if (f.exists()) ImageDecoder.createSource(f) else null
+                } else {
+                    ImageDecoder.createSource(context.contentResolver, uri)
+                }
+                if (src != null) {
+                    return ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                        val ow = info.size.width
+                        val oh = info.size.height
+                        if (ow > 0 && oh > 0) {
+                            var sample = 1
+                            while (ow / (sample * 2) >= reqW && oh / (sample * 2) >= reqH) {
+                                sample *= 2
+                            }
+                            if (sample > 1) decoder.setTargetSampleSize(sample)
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+
+        // 2. Fallback to BitmapFactory + ExifInterface
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use {
+            openUriStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, bounds)
             } ?: return null
 
@@ -255,12 +307,12 @@ class FrameComposer(
                 inSampleSize = sampleSize
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
-            val decoded = context.contentResolver.openInputStream(uri)?.use {
+            val decoded = openUriStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, opts)
             } ?: return null
 
             val rotation = try {
-                context.contentResolver.openInputStream(uri)?.use {
+                openUriStream(uri)?.use {
                     ExifInterface(it).rotationDegrees
                 } ?: 0
             } catch (_: Throwable) {
@@ -370,7 +422,7 @@ class FrameComposer(
             "bl" -> Pair(margin, h - margin - fm.descent)
             "br" -> Pair(w - margin - textW, h - margin - fm.descent)
             "center" -> Pair((w - textW) / 2f, ((h + textH) / 2f) - fm.descent)
-            else -> Pair(w - margin - textW, margin - fm.ascent) // "tr"
+            else -> Pair(w - margin - textW, margin - fm.ascent)
         }
 
         var yShift = 0f
@@ -406,7 +458,7 @@ class FrameComposer(
             "tr" -> Pair(w - margin - dw, margin)
             "bl" -> Pair(margin, h - margin - dh)
             "br" -> Pair(w - margin - dw, h - margin - dh)
-            else -> Pair(margin, margin) // "tl"
+            else -> Pair(margin, margin)
         }
         c.drawBitmap(
             bmp,

@@ -29,17 +29,16 @@ jobs:
         run: |
           FLUTTER_SDK=$(dirname $(dirname $(which flutter)))
           echo "flutter.sdk=$FLUTTER_SDK" > android/local.properties
-          if [ ! -f android/gradlew ]; then
-            mkdir -p /tmp/avm_tpl
-            (cd /tmp/avm_tpl && flutter create --platforms=android .)
-            cp /tmp/avm_tpl/android/gradlew android/
-            cp /tmp/avm_tpl/android/gradlew.bat android/
-            mkdir -p android/gradle/wrapper
-            cp -r /tmp/avm_tpl/android/gradle/wrapper/* android/gradle/wrapper/
-            sed -i 's|distributionUrl=.*|distributionUrl=https\\://services.gradle.org/distributions/gradle-8.12-all.zip|' android/gradle/wrapper/gradle-wrapper.properties
-            chmod +x android/gradlew
-            rm -rf /tmp/avm_tpl
-          fi
+          mkdir -p /tmp/avm_tpl
+          (cd /tmp/avm_tpl && flutter create --platforms=android .)
+          cp /tmp/avm_tpl/android/gradlew android/
+          cp /tmp/avm_tpl/android/gradlew.bat android/
+          mkdir -p android/gradle/wrapper
+          cp -r /tmp/avm_tpl/android/gradle/wrapper/* android/gradle/wrapper/
+          cp /tmp/avm_tpl/android/settings.gradle.kts android/settings.gradle.kts
+          sed -i 's|mavenCentral()|maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }\n        mavenCentral()|' android/settings.gradle.kts
+          chmod +x android/gradlew
+          rm -rf /tmp/avm_tpl
 
       - name: Decode Release Keystore
         env:

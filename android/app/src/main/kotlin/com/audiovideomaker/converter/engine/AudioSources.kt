@@ -148,7 +148,7 @@ class AacExtractorSource(context: Context, uri: Uri) : AudioPacketSource {
         buf.rewind()
         buf.get(out.data, 0, n)
         out.length = n
-        extractor.advance(); progressed = true
+        extractor.advance()
         return n
     }
 
@@ -373,7 +373,7 @@ class TranscodeSource(
     }
 
     private fun readDecoderFormat(force: Boolean = false) {
-        val dec = decoder ?: return false
+        val dec = decoder ?: return
         if (decChannels < 0 || force) {
             decChannels = try {
                 dec.outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)

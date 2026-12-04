@@ -87,7 +87,7 @@ class Mp4Muxer(private val channel: FileChannel) {
     private val audioTrack = Track()
     private lateinit var videoConfig: VideoConfig
     private lateinit var audioConfig: AudioConfig
-    private val writeBuffer: ByteBuffer = ByteBuffer.allocateDirect(2 * 1024 * 1024)
+    private val writeBuffer: ByteBuffer = ByteBuffer.allocateDirect(4 * 1024 * 1024)
     private var position: Long = 0L
     private var mdatHeaderOffset: Long = 0L
     private var mdatDataStart: Long = 0L

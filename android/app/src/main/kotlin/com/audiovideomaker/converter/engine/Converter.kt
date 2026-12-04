@@ -128,59 +128,15 @@ class Converter(private val context: Context) {
 
             val slideUs = spec.slideSeconds * 1_000_000L
 
-            // Zero-copy direct MediaStore output on Android 10+ (avoids copying huge 2h–10h MP4 twice!)
-            val outChannel = if (Build.VERSION.SDK_INT >= 29) {
-                try {
-                    val cleanName = sanitizeMp4Name(spec.outputName)
-                    val values = ContentValues().apply {
-                        put(MediaStore.MediaColumns.DISPLAY_NAME, cleanName)
-                        put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
-                        put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/AudioVideoMaker")
-                        put(MediaStore.MediaColumns.IS_PENDING, 1)
-                    }
-                    val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-                    if (uri != null) {
-                        val pfd = context.contentResolver.openFileDescriptor(uri, "rw")
-                        if (pfd != null) {
-                            val fos = FileOutputStream(pfd.fileDescriptor)
-                            // Verify channel is seekable
-                            fos.channel.position(0L)
-                            directMediaUri = uri
-                            directPfd = pfd
-                            directFos = fos
-                            directPublicPath = "${Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES).absolutePath}/AudioVideoMaker/$cleanName"
-                            fos.channel
-                        } else {
-                            try { context.contentResolver.delete(uri, null, null) } catch (_: Exception) {}
-                            null
-                        }
-                    } else {
-                        null
-                    }
-                } catch (_: Exception) {
-                    try { directFos?.close() } catch (_: Exception) {}
-                    try { directPfd?.close() } catch (_: Exception) {}
-                    if (directMediaUri != null) {
-                        try { context.contentResolver.delete(directMediaUri!!, null, null) } catch (_: Exception) {}
-                    }
-                    directFos = null
-                    directPfd = null
-                    directMediaUri = null
-                    directPublicPath = null
-                    null
-                }
-            } else {
-                null
-            } ?: run {
-                val outTmp = File(context.cacheDir, "avm_${System.currentTimeMillis()}.mp4")
-                tmpFile = outTmp
-                context.cacheDir.listFiles()
-                    ?.filter { it.name.startsWith("avm_") && it.name.endsWith(".mp4") && it.name != outTmp.name }
-                    ?.forEach { it.delete() }
-                val fileRaf = RandomAccessFile(outTmp, "rw")
-                raf = fileRaf
-                fileRaf.channel
-            }
+            // Always mux to native internal cacheDir (ext4/f2fs -> 500 MB/s, zero FUSE throttling!)
+            val outTmp = File(context.cacheDir, "avm_${System.currentTimeMillis()}.mp4")
+            tmpFile = outTmp
+            context.cacheDir.listFiles()
+                ?.filter { it.name.startsWith("avm_") && it.name.endsWith(".mp4") && it.name != outTmp.name }
+                ?.forEach { it.delete() }
+            val fileRaf = RandomAccessFile(outTmp, "rw")
+            raf = fileRaf
+            val outChannel = fileRaf.channel
 
             val muxer = Mp4Muxer(outChannel)
             val timescale = 1000
@@ -444,6 +400,10 @@ class Converter(private val context: Context) {
             }
         }
         try {
+            return M4aFastSource(context, uri)
+        } catch (_: Exception) {
+        }
+        try {
             return AacExtractorSource(context, uri)
         } catch (_: Exception) {
         }
@@ -507,7 +467,7 @@ class Converter(private val context: Context) {
             try {
                 resolver.openOutputStream(uri)?.use { out ->
                     FileInputStream(tmp).use { input ->
-                        input.copyTo(out, 1024 * 1024)
+                        input.copyTo(out, 4 * 1024 * 1024)
                     }
                 } ?: throw IllegalStateException("Cannot open output stream")
                 values.clear()
@@ -525,7 +485,7 @@ class Converter(private val context: Context) {
             val outFile = File(dir, clean)
             FileOutputStream(outFile).use { out ->
                 FileInputStream(tmp).use { input ->
-                    input.copyTo(out, 1024 * 1024)
+                    input.copyTo(out, 4 * 1024 * 1024)
                 }
             }
             MediaScannerConnection.scanFile(context, arrayOf(outFile.absolutePath), arrayOf("video/mp4"), null)

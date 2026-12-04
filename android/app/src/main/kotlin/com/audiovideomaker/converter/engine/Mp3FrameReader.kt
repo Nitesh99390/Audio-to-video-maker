@@ -27,7 +27,7 @@ class Mp3FrameReader(private val input: InputStream) : AutoCloseable {
         val frameSize: Int
     )
 
-    private val buf = ByteArray(1024 * 1024)
+    private val buf = ByteArray(2 * 1024 * 1024)
     private var bufStart = 0
     private var bufEnd = 0
     private var eof = false
@@ -106,9 +106,9 @@ class Mp3FrameReader(private val input: InputStream) : AutoCloseable {
         val bitrateKbps = bitrateTable(version, layer, bitrateIdx)
         val bitrate = bitrateKbps * 1000
         val sampleRate = when (version) {
-            1 -> intArrayOf(44100, 48000, 32000)[sampleRateIdx]
-            2 -> intArrayOf(22050, 24000, 16000)[sampleRateIdx]
-            else -> intArrayOf(11025, 12000, 8000)[sampleRateIdx]
+            1 -> SR_V1[sampleRateIdx]
+            2 -> SR_V2[sampleRateIdx]
+            else -> SR_V25[sampleRateIdx]
         }
         val channels = if (((b3 shr 6) and 3) == 3) 1 else 2
         val samplesPerFrame = when {
@@ -128,16 +128,12 @@ class Mp3FrameReader(private val input: InputStream) : AutoCloseable {
     private fun bitrateTable(version: Int, layer: Int, idx: Int): Int {
         return if (version == 1) {
             when (layer) {
-                1 -> intArrayOf(0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448)[idx]
-                2 -> intArrayOf(0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384)[idx]
-                else -> intArrayOf(0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)[idx]
+                1 -> BR_V1_L1[idx]
+                2 -> BR_V1_L2[idx]
+                else -> BR_V1_L3[idx]
             }
         } else {
-            if (layer == 1) {
-                intArrayOf(0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256)[idx]
-            } else {
-                intArrayOf(0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160)[idx]
-            }
+            if (layer == 1) BR_V2_L1[idx] else BR_V2_L23[idx]
         }
     }
 
@@ -234,5 +230,16 @@ class Mp3FrameReader(private val input: InputStream) : AutoCloseable {
             input.close()
         } catch (_: Exception) {
         }
+    }
+
+    companion object {
+        private val SR_V1 = intArrayOf(44100, 48000, 32000)
+        private val SR_V2 = intArrayOf(22050, 24000, 16000)
+        private val SR_V25 = intArrayOf(11025, 12000, 8000)
+        private val BR_V1_L1 = intArrayOf(0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448)
+        private val BR_V1_L2 = intArrayOf(0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384)
+        private val BR_V1_L3 = intArrayOf(0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
+        private val BR_V2_L1 = intArrayOf(0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256)
+        private val BR_V2_L23 = intArrayOf(0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160)
     }
 }

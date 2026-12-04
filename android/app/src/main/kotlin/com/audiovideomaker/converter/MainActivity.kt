@@ -573,7 +573,7 @@ class MainActivity : FlutterActivity() {
         val isContent = uri != null && uri.startsWith("content://")
         val contentRename: () -> Boolean = {
             val values = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, clean) }
-            contentResolver.update(Uri.parse(uri), values, null, null) > 0
+            contentResolver.update(Uri.parse(uri!!), values, null, null) > 0
         }
         val fileRename: () -> Boolean = {
             if (path.isNullOrEmpty()) {
@@ -607,7 +607,7 @@ class MainActivity : FlutterActivity() {
                 }
                 val sender: IntentSender? = try {
                     if (Build.VERSION.SDK_INT >= 30) {
-                        MediaStore.createWriteRequest(contentResolver, listOf(Uri.parse(uri))).intentSender
+                        MediaStore.createWriteRequest(contentResolver, listOf(Uri.parse(uri!!))).intentSender
                     } else {
                         (e as? RecoverableSecurityException)?.userAction?.actionIntent?.intentSender
                     }

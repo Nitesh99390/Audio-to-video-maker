@@ -25,12 +25,20 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Ensure Gradle wrapper exists
+      - name: Setup Android Gradle wrapper & local.properties
         run: |
+          FLUTTER_SDK=$(dirname $(dirname $(which flutter)))
+          echo "flutter.sdk=$FLUTTER_SDK" > android/local.properties
           if [ ! -f android/gradlew ]; then
-            cd android && gradle wrapper --gradle-version 8.12 && chmod +x gradlew
-          else
+            mkdir -p /tmp/avm_tpl
+            (cd /tmp/avm_tpl && flutter create --platforms=android .)
+            cp /tmp/avm_tpl/android/gradlew android/
+            cp /tmp/avm_tpl/android/gradlew.bat android/
+            mkdir -p android/gradle/wrapper
+            cp -r /tmp/avm_tpl/android/gradle/wrapper/* android/gradle/wrapper/
+            sed -i 's|distributionUrl=.*|distributionUrl=https\\://services.gradle.org/distributions/gradle-8.12-all.zip|' android/gradle/wrapper/gradle-wrapper.properties
             chmod +x android/gradlew
+            rm -rf /tmp/avm_tpl
           fi
 
       - name: Install Flutter dependencies

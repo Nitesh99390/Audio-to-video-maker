@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 
 class AppTheme {
-  static const Color bg = Color(0xFF0B0D14);
-  static const Color surface = Color(0xFF141824);
-  static const Color surfaceAlt = Color(0xFF1C2233);
-  static const Color border = Color(0xFF262E42);
+  static const Color bg = Color(0xFFF4F5FA);
+  static const Color surface = Color(0xFFFFFFFF);
+  static const Color surfaceAlt = Color(0xFFF1F3F8);
+  static const Color border = Color(0xFFE8EBF3);
   static const Color accentPink = Color(0xFFFF4B6E);
   static const Color accentOrange = Color(0xFFFF8A3D);
-  static const Color textPrimary = Color(0xFFF4F6FB);
-  static const Color textSecondary = Color(0xFF9AA4BD);
+  static const Color teal = Color(0xFF00BFA5);
+  static const Color darkPill = Color(0xFF141923);
+  static const Color textPrimary = Color(0xFF1C2230);
+  static const Color textSecondary = Color(0xFF6B7385);
 
   static const LinearGradient brandGradient = LinearGradient(
     colors: [accentPink, accentOrange],
@@ -16,11 +18,19 @@ class AppTheme {
     end: Alignment.centerRight,
   );
 
-  static ThemeData darkTheme() {
-    final base = ThemeData.dark(useMaterial3: true);
+  static List<BoxShadow> softShadow = [
+    BoxShadow(
+      color: const Color(0xFF1A2238).withValues(alpha: 0.06),
+      blurRadius: 18,
+      offset: const Offset(0, 6),
+    ),
+  ];
+
+  static ThemeData lightTheme() {
+    final base = ThemeData.light(useMaterial3: true);
     return base.copyWith(
       scaffoldBackgroundColor: bg,
-      colorScheme: const ColorScheme.dark(
+      colorScheme: const ColorScheme.light(
         primary: accentPink,
         secondary: accentOrange,
         surface: surface,
@@ -33,56 +43,23 @@ class AppTheme {
         bodyColor: textPrimary,
         displayColor: textPrimary,
       ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: bg,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        centerTitle: false,
-        titleTextStyle: TextStyle(
-          fontFamily: 'Inter',
-          fontSize: 20,
-          fontWeight: FontWeight.w700,
-          color: textPrimary,
-        ),
-      ),
-      cardTheme: CardThemeData(
-        color: surface,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: border, width: 1),
-        ),
-      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: surfaceAlt,
         hintStyle: const TextStyle(color: textSecondary, fontSize: 14),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: border),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: border),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: accentPink, width: 1.5),
         ),
-      ),
-      navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: surface,
-        indicatorColor: accentPink.withValues(alpha: 0.18),
-        labelTextStyle: WidgetStateProperty.resolveWith((states) {
-          final selected = states.contains(WidgetState.selected);
-          return TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 12,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-            color: selected ? accentPink : textSecondary,
-          );
-        }),
       ),
     );
   }

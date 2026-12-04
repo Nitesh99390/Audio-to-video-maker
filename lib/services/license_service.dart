@@ -11,15 +11,15 @@ class LicenseService extends ChangeNotifier {
   String _deviceId = '----';
   String _deviceCode = '----';
   String _licenseKey = '';
-  LicenseInfo _info = LicenseInfo.none;
+  LicenseInfo? _info;
   bool _loaded = false;
 
   String get deviceId => _deviceId;
   String get deviceCode => _deviceCode;
   String get licenseKey => _licenseKey;
-  LicenseInfo get info => _info;
-  bool get isPro => _info.valid;
-  bool get isExpired => _info.expired;
+  LicenseInfo? get info => _info;
+  bool get isPro => _info != null && _info!.valid;
+  bool get isExpired => _info != null && _info!.isExpired;
   bool get loaded => _loaded;
 
   Future<void> init() async {
@@ -28,7 +28,7 @@ class LicenseService extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     _licenseKey = prefs.getString(_keyPref) ?? '';
     if (_licenseKey.isNotEmpty) {
-      _info = LicenseCore.verify(_licenseKey, _deviceId);
+      _info = LicenseCore.validate(_licenseKey, _deviceCode);
     }
     _loaded = true;
     notifyListeners();
@@ -36,8 +36,8 @@ class LicenseService extends ChangeNotifier {
 
   Future<bool> activate(String key) async {
     final trimmed = key.trim();
-    final verified = LicenseCore.verify(trimmed, _deviceId);
-    if (!verified.valid) return false;
+    final verified = LicenseCore.validate(trimmed, _deviceCode);
+    if (verified == null || !verified.valid) return false;
     _licenseKey = trimmed;
     _info = verified;
     final prefs = await SharedPreferences.getInstance();
@@ -48,13 +48,12 @@ class LicenseService extends ChangeNotifier {
 
   Future<void> removeLicense() async {
     _licenseKey = '';
-    _info = LicenseInfo.none;
+    _info = null;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keyPref);
     notifyListeners();
   }
 
-  /// Returns an error message if blocked by Free plan limits, or null if allowed.
   String? checkRenderAllowed({
     required List<PickedFile> audios,
     required List<PickedFile> images,

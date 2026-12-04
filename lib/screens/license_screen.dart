@@ -43,8 +43,9 @@ class _LicenseScreenState extends State<LicenseScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: AppTheme.surface,
-        title: const Text('Remove license?'),
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: const Text('Remove license?', style: TextStyle(fontWeight: FontWeight.w800)),
         content: const Text('You can activate it again later with the same key.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
@@ -69,174 +70,179 @@ class _LicenseScreenState extends State<LicenseScreen> {
     final info = lic.info;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('License')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      backgroundColor: AppTheme.bg,
+      body: Column(
         children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        lic.isPro ? Icons.verified_rounded : Icons.workspace_premium_outlined,
-                        color: lic.isPro ? AppTheme.accentOrange : AppTheme.accentPink,
-                        size: 28,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              lic.isPro
-                                  ? 'PRO Active'
-                                  : (lic.isExpired ? 'License Expired' : 'Free Version'),
-                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-                            ),
-                            Text(
-                              lic.isPro
-                                  ? (info.lifetime
-                                      ? 'Lifetime license • never expires'
-                                      : '${info.planName} • ${info.daysLeft} days left')
-                                  : 'Free: unlimited videos, 10 min audio each. PRO: 10+ hour audio',
-                              style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (lic.isPro) ...[
-                    const SizedBox(height: 12),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        onPressed: _removeLicense,
-                        child: const Text('Remove license', style: TextStyle(color: AppTheme.accentPink)),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+          Container(
+            width: double.infinity,
+            padding: EdgeInsets.fromLTRB(20, MediaQuery.of(context).padding.top + 18, 20, 24),
+            decoration: const BoxDecoration(
+              gradient: AppTheme.brandGradient,
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+            ),
+            child: Column(
+              children: [
+                const Icon(Icons.workspace_premium_rounded, color: Colors.white, size: 36),
+                const SizedBox(height: 8),
+                Text(
+                  lic.isPro ? 'PRO Active' : (lic.isExpired ? 'License Expired' : 'Audio Video Maker PRO'),
+                  style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  lic.isPro && info != null
+                      ? (info.isLifetime
+                          ? 'Lifetime license • never expires'
+                          : '${info.planName} • ${info.daysLeft} days left')
+                      : 'Unlock unlimited length & branding',
+                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Your Device Code', style: TextStyle(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 8),
-                  Row(
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(22),
+                    boxShadow: AppTheme.softShadow,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
+                      const Text('Your Device Code', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                              decoration: BoxDecoration(
+                                color: AppTheme.surfaceAlt,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Text(
+                                lic.deviceCode,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 1.4,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton.filledTonal(
+                            onPressed: () {
+                              Clipboard.setData(ClipboardData(text: lic.deviceCode));
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Device code copied')),
+                              );
+                            },
+                            icon: const Icon(Icons.copy_rounded),
+                          ),
+                        ],
+                      ),
+                      if (lic.isPro) ...[
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: _removeLicense,
+                            child: const Text('Remove license', style: TextStyle(color: AppTheme.accentPink)),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(22),
+                    boxShadow: AppTheme.softShadow,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Activate License', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _keyCtrl,
+                        decoration: const InputDecoration(hintText: 'AVM-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX'),
+                      ),
+                      const SizedBox(height: 12),
+                      GestureDetector(
+                        onTap: _checking ? null : _activate,
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          height: 48,
+                          alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: AppTheme.surfaceAlt,
-                            borderRadius: BorderRadius.circular(10),
+                            gradient: AppTheme.brandGradient,
+                            borderRadius: BorderRadius.circular(24),
                           ),
                           child: Text(
-                            lic.deviceCode,
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.8,
+                            _checking ? 'Checking…' : 'Activate',
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(22),
+                    boxShadow: AppTheme.softShadow,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Get a License', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Free: unlimited videos, 10 min audio each. PRO: 10+ hour audio, Full HD 1080p, multi-audio merge, slideshows & custom branding.',
+                        style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: FilledButton.tonalIcon(
+                              onPressed: () => EngineService.sendEmail(
+                                to: _contactEmail,
+                                subject: 'Audio Video Maker Pro License Request - ${lic.deviceCode}',
+                                body: 'Hello,\n\nI want to buy a license for Audio Video Maker Pro.\n\nMy Device Code: ${lic.deviceCode}\nPlan wanted: (Monthly / Yearly / Lifetime)\n\nThank you.',
+                              ),
+                              icon: const Icon(Icons.email_rounded, size: 18),
+                              label: const Text('Email Request'),
                             ),
                           ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton.filledTonal(
-                        onPressed: () {
-                          Clipboard.setData(ClipboardData(text: lic.deviceCode));
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Device code copied')),
-                          );
-                        },
-                        icon: const Icon(Icons.copy_rounded),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Activate License', style: TextStyle(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _keyCtrl,
-                    decoration: const InputDecoration(
-                      hintText: 'AVM-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 46,
-                    child: FilledButton(
-                      onPressed: _checking ? null : _activate,
-                      child: Text(_checking ? 'Checking…' : 'Activate'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Get a License', style: TextStyle(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Unlock 10+ hour audiobooks, Full HD 1080p, multi-audio merge, image slideshows, custom logo, watermark, and intro/outro cards.',
-                    style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.tonalIcon(
-                          onPressed: () => EngineService.sendEmail(
-                            to: _contactEmail,
-                            subject: 'Audio Video Maker Pro License Request - ${lic.deviceCode}',
-                            body: 'Hello,\n\nI want to buy a license for Audio Video Maker Pro.\n\nMy Device Code: ${lic.deviceCode}\nPlan wanted: (Monthly / Yearly / Lifetime)\n\nThank you.',
+                          const SizedBox(width: 8),
+                          IconButton.filledTonal(
+                            onPressed: () {
+                              Clipboard.setData(const ClipboardData(text: _contactEmail));
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Email copied')),
+                              );
+                            },
+                            icon: const Icon(Icons.copy_rounded),
                           ),
-                          icon: const Icon(Icons.email_rounded, size: 18),
-                          label: const Text('Email Request'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      IconButton.filledTonal(
-                        onPressed: () {
-                          Clipboard.setData(const ClipboardData(text: _contactEmail));
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Email copied')),
-                          );
-                        },
-                        icon: const Icon(Icons.copy_rounded),
+                        ],
                       ),
                     ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ],

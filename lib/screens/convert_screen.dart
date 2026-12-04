@@ -26,13 +26,6 @@ class _ConvertScreenState extends State<ConvertScreen> {
   final List<PickedFile> _audios = [];
   final List<PickedFile> _images = [];
   final TextEditingController _nameCtrl = TextEditingController();
-  final TextEditingController _titleCtrl = TextEditingController();
-  final TextEditingController _subtitleCtrl = TextEditingController();
-  final TextEditingController _wmCtrl = TextEditingController();
-  final TextEditingController _introTitleCtrl = TextEditingController();
-  final TextEditingController _introSubCtrl = TextEditingController();
-  final TextEditingController _outroTitleCtrl = TextEditingController();
-  final TextEditingController _outroSubCtrl = TextEditingController();
 
   StreamSubscription<ConvertEvent>? _sub;
   bool _converting = false;
@@ -50,21 +43,10 @@ class _ConvertScreenState extends State<ConvertScreen> {
   Future<void> _loadSettings() async {
     final s = await RenderSettings.load();
     if (!mounted) return;
-    setState(() {
-      _settings = s;
-      _titleCtrl.text = s.title;
-      _subtitleCtrl.text = s.subtitle;
-      _wmCtrl.text = s.watermarkText;
-      _introTitleCtrl.text = s.introTitle;
-      _introSubCtrl.text = s.introSubtitle;
-      _outroTitleCtrl.text = s.outroTitle;
-      _outroSubCtrl.text = s.outroSubtitle;
-    });
+    setState(() => _settings = s);
   }
 
-  void _saveSettings() {
-    _settings.save();
-  }
+  void _save() => _settings.save();
 
   void _onEngineEvent(ConvertEvent ev) {
     if (!mounted) return;
@@ -95,15 +77,16 @@ class _ConvertScreenState extends State<ConvertScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: AppTheme.surface,
-        title: const Text('Video Ready!'),
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: const Text('Video Ready!', style: TextStyle(fontWeight: FontWeight.w800)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               '${EngineService.formatDuration(ev.durationMs)}  •  ${EngineService.formatSize(ev.size)}',
-              style: const TextStyle(color: AppTheme.textSecondary),
+              style: const TextStyle(color: AppTheme.textSecondary, fontWeight: FontWeight.w500),
             ),
             const SizedBox(height: 6),
             Text(
@@ -113,10 +96,7 @@ class _ConvertScreenState extends State<ConvertScreen> {
           ],
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
           TextButton(
             onPressed: () {
               Navigator.pop(ctx);
@@ -143,8 +123,7 @@ class _ConvertScreenState extends State<ConvertScreen> {
     setState(() {
       _audios.addAll(picked);
       if (_nameCtrl.text.trim().isEmpty) {
-        final base = picked.first.name.replaceAll(RegExp(r'\.[^.]+$'), '');
-        _nameCtrl.text = base;
+        _nameCtrl.text = picked.first.name.replaceAll(RegExp(r'\.[^.]+$'), '');
       }
     });
   }
@@ -172,14 +151,13 @@ class _ConvertScreenState extends State<ConvertScreen> {
       _settings.logoUri = picked.uri;
       _settings.logoPath = cached ?? '';
     });
-    _saveSettings();
+    _save();
   }
 
-  Future<void> _startConvert() async {
+  Future<void> _handleMainCta() async {
+    if (_converting) return;
     if (_audios.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select an audio file first.')),
-      );
+      await _pickAudio();
       return;
     }
     final license = context.read<LicenseService>();
@@ -192,8 +170,9 @@ class _ConvertScreenState extends State<ConvertScreen> {
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
-          backgroundColor: AppTheme.surface,
-          title: const Text('PRO Feature'),
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+          title: const Text('PRO Feature', style: TextStyle(fontWeight: FontWeight.w800)),
           content: Text(blocked),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
@@ -233,9 +212,7 @@ class _ConvertScreenState extends State<ConvertScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _converting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: $e')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
     }
   }
 
@@ -243,68 +220,254 @@ class _ConvertScreenState extends State<ConvertScreen> {
   void dispose() {
     _sub?.cancel();
     _nameCtrl.dispose();
-    _titleCtrl.dispose();
-    _subtitleCtrl.dispose();
-    _wmCtrl.dispose();
-    _introTitleCtrl.dispose();
-    _introSubCtrl.dispose();
-    _outroTitleCtrl.dispose();
-    _outroSubCtrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final license = context.watch<LicenseService>();
-    final totalDur = _audios.fold<int>(0, (s, a) => s + a.durationMs);
-    final totalSize = _audios.fold<int>(0, (s, a) => s + a.size);
+    final isPro = license.isPro;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      backgroundColor: AppTheme.bg,
+      body: Column(
+        children: [
+          _buildHeader(isPro),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 175),
               children: [
-                const Text('Audio Video Maker'),
-                if (license.isPro) ...[
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      gradient: AppTheme.brandGradient,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: const Text('PRO', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
-                  ),
+                _buildStatRow(),
+                const SizedBox(height: 16),
+                if (_converting) ...[
+                  _buildProgressCard(),
+                  const SizedBox(height: 16),
                 ],
+                _buildPreviewCard(isPro),
+                const SizedBox(height: 16),
+                _buildAudioCard(isPro),
+                const SizedBox(height: 16),
+                _buildSettingsCard(),
+                const SizedBox(height: 16),
+                _buildProToolsCard(isPro),
+                const SizedBox(height: 20),
+                _buildGradientCta(),
               ],
             ),
-            const Text(
-              'Any audio → video • 100% offline',
-              style: TextStyle(fontSize: 12, color: AppTheme.textSecondary, fontWeight: FontWeight.w400),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+    );
+  }
+
+  Widget _buildHeader(bool isPro) {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.fromLTRB(18, MediaQuery.of(context).padding.top + 14, 18, 20),
+      decoration: const BoxDecoration(
+        gradient: AppTheme.brandGradient,
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+      ),
+      child: Row(
         children: [
-          _buildPreviewCard(license.isPro),
-          const SizedBox(height: 14),
-          if (_converting) _buildProgressCard(),
-          if (_converting) const SizedBox(height: 14),
-          _buildAudioCard(totalDur, totalSize, license.isPro),
-          const SizedBox(height: 12),
-          _buildImageCard(license.isPro),
-          const SizedBox(height: 12),
-          _buildOutputNameCard(),
-          const SizedBox(height: 12),
-          _buildSettingsCard(license.isPro),
-          const SizedBox(height: 12),
-          _buildProToolsCard(license.isPro),
-          const SizedBox(height: 20),
-          _buildConvertButton(license.isPro),
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.22),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.32)),
+            ),
+            child: const Icon(Icons.graphic_eq_rounded, color: Colors.white, size: 24),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Audio Video Maker',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  'Any audio → video • 100% offline',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Colors.white70, fontSize: 12.5, fontWeight: FontWeight.w500),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          GestureDetector(
+            onTap: widget.onOpenLicense,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.22),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.38)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    isPro ? Icons.verified_rounded : Icons.workspace_premium_outlined,
+                    color: Colors.white,
+                    size: 15,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    isPro ? 'PRO' : 'FREE',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatRow() {
+    return Row(
+      children: [
+        Expanded(
+          child: _statTile(
+            icon: Icons.bolt_rounded,
+            iconBg: const Color(0xFFFFF2E5),
+            iconColor: AppTheme.accentOrange,
+            title: 'Super fast',
+            subtitle: '10h ≈ 2 min',
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _statTile(
+            icon: Icons.hd_rounded,
+            iconBg: const Color(0xFFEAF2FF),
+            iconColor: const Color(0xFF3B82F6),
+            title: _settings.resolutionLabel,
+            subtitle: '${_settings.fps} fps • ${_settings.aspect}',
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _statTile(
+            icon: Icons.wifi_off_rounded,
+            iconBg: const Color(0xFFE6F9F5),
+            iconColor: AppTheme.teal,
+            title: '100% offline',
+            subtitle: 'No internet',
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _statTile({
+    required IconData icon,
+    required Color iconBg,
+    required Color iconColor,
+    required String title,
+    required String subtitle,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: AppTheme.softShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(color: iconBg, borderRadius: BorderRadius.circular(11)),
+            child: Icon(icon, color: iconColor, size: 19),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: AppTheme.textPrimary),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProgressCard() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: AppTheme.softShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _stage.isEmpty ? 'Working…' : _stage,
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                ),
+              ),
+              Text(
+                '$_percent%',
+                style: const TextStyle(fontWeight: FontWeight.w800, color: AppTheme.accentPink, fontSize: 15),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: LinearProgressIndicator(
+              value: _percent / 100.0,
+              minHeight: 8,
+              backgroundColor: AppTheme.surfaceAlt,
+              color: AppTheme.accentPink,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Text(
+                'Elapsed ${EngineService.formatDuration(_elapsedMs)} • keep the app open',
+                style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+              ),
+              const Spacer(),
+              TextButton(
+                onPressed: () => EngineService.cancel(),
+                child: const Text('Cancel', style: TextStyle(color: AppTheme.accentPink, fontWeight: FontWeight.w700)),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -318,18 +481,24 @@ class _ConvertScreenState extends State<ConvertScreen> {
     };
     final bgPath = _images.isNotEmpty ? _images.first.cachePath : null;
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          children: [
-            Center(
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: AppTheme.softShadow,
+      ),
+      child: Column(
+        children: [
+          GestureDetector(
+            onTap: _converting ? null : _pickImages,
+            child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 220),
+                constraints: const BoxConstraints(maxHeight: 230),
                 child: AspectRatio(
                   aspectRatio: ratio,
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(18),
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
@@ -344,7 +513,7 @@ class _ConvertScreenState extends State<ConvertScreen> {
                           Container(color: Colors.black.withValues(alpha: _settings.dim / 100.0)),
                         if (_settings.showMusicIcon && _images.isEmpty)
                           const Center(
-                            child: Text('♫', style: TextStyle(fontSize: 48, color: Colors.white70)),
+                            child: Icon(Icons.music_note_rounded, size: 72, color: Colors.white),
                           ),
                         if (_settings.title.trim().isNotEmpty || _settings.subtitle.trim().isNotEmpty)
                           Align(
@@ -354,11 +523,11 @@ class _ConvertScreenState extends State<ConvertScreen> {
                               _ => Alignment.bottomCenter,
                             },
                             child: Container(
-                              margin: const EdgeInsets.all(10),
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              margin: const EdgeInsets.all(12),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                               decoration: BoxDecoration(
                                 color: Colors.black.withValues(alpha: 0.45),
-                                borderRadius: BorderRadius.circular(8),
+                                borderRadius: BorderRadius.circular(10),
                               ),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
@@ -368,14 +537,14 @@ class _ConvertScreenState extends State<ConvertScreen> {
                                       _settings.title,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13),
                                     ),
                                   if (_settings.subtitle.trim().isNotEmpty)
                                     Text(
                                       _settings.subtitle,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 11, color: Colors.white70),
+                                      style: const TextStyle(color: Colors.white70, fontSize: 11),
                                     ),
                                 ],
                               ),
@@ -385,7 +554,7 @@ class _ConvertScreenState extends State<ConvertScreen> {
                           Align(
                             alignment: _alignFor(_settings.watermarkPosition),
                             child: Padding(
-                              padding: const EdgeInsets.all(8),
+                              padding: const EdgeInsets.all(10),
                               child: Text(
                                 _settings.watermarkText,
                                 style: TextStyle(
@@ -400,32 +569,65 @@ class _ConvertScreenState extends State<ConvertScreen> {
                           Align(
                             alignment: _alignFor(_settings.logoPosition),
                             child: Padding(
-                              padding: const EdgeInsets.all(8),
+                              padding: const EdgeInsets.all(10),
                               child: Image.file(
                                 File(_settings.logoPath),
-                                width: _settings.logoSize == 'small'
-                                    ? 22
-                                    : (_settings.logoSize == 'large' ? 40 : 30),
-                                height: _settings.logoSize == 'small'
-                                    ? 22
-                                    : (_settings.logoSize == 'large' ? 40 : 30),
+                                width: _settings.logoSize == 'small' ? 24 : (_settings.logoSize == 'large' ? 42 : 32),
+                                height: _settings.logoSize == 'small' ? 24 : (_settings.logoSize == 'large' ? 42 : 32),
                                 fit: BoxFit.contain,
                               ),
                             ),
                           ),
+                        Positioned(
+                          left: 10,
+                          top: 10,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.55),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              _settings.aspect,
+                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          right: 10,
+                          top: 10,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.55),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.image_outlined, color: Colors.white, size: 14),
+                                const SizedBox(width: 5),
+                                Text(
+                                  _images.isEmpty ? 'Change Image' : '${_images.length} Image${_images.length > 1 ? 's' : ''}',
+                                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                         if (!isPro)
-                          Align(
-                            alignment: Alignment.bottomRight,
+                          Positioned(
+                            right: 10,
+                            bottom: 10,
                             child: Container(
-                              margin: const EdgeInsets.all(6),
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                               decoration: BoxDecoration(
                                 gradient: AppTheme.brandGradient,
                                 borderRadius: BorderRadius.circular(20),
                               ),
                               child: const Text(
                                 'Made with Audio Video Maker',
-                                style: TextStyle(fontSize: 8, fontWeight: FontWeight.w700),
+                                style: TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w700),
                               ),
                             ),
                           ),
@@ -435,13 +637,26 @@ class _ConvertScreenState extends State<ConvertScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 8),
-            Text(
-              'Output ${_settings.resolutionLabel} • ${_settings.fps} fps${isPro ? ' • no badge' : ''}',
-              style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              const Icon(Icons.auto_awesome_rounded, color: AppTheme.accentOrange, size: 17),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  'Tap the preview to change the background',
+                  style: TextStyle(color: AppTheme.textSecondary, fontSize: 13, fontWeight: FontWeight.w500),
+                ),
+              ),
+              if (_images.isNotEmpty)
+                GestureDetector(
+                  onTap: () => setState(() => _images.clear()),
+                  child: const Text('Reset', style: TextStyle(color: AppTheme.accentPink, fontWeight: FontWeight.w700, fontSize: 12)),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -454,293 +669,373 @@ class _ConvertScreenState extends State<ConvertScreen> {
         _ => Alignment.topRight,
       };
 
-  Widget _buildProgressCard() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _stage.isEmpty ? 'Working…' : _stage,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ),
-                Text('$_percent%', style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.accentPink)),
-              ],
-            ),
-            const SizedBox(height: 8),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: LinearProgressIndicator(
-                value: _percent / 100.0,
-                minHeight: 8,
-                backgroundColor: AppTheme.surfaceAlt,
-                color: AppTheme.accentPink,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Text(
-                  'Elapsed ${EngineService.formatDuration(_elapsedMs)}  •  keep the app open',
-                  style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                ),
-                const Spacer(),
-                TextButton(
-                  onPressed: () => EngineService.cancel(),
-                  child: const Text('Cancel', style: TextStyle(color: AppTheme.accentPink)),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _buildAudioCard(bool isPro) {
+    final totalDur = _audios.fold<int>(0, (s, a) => s + a.durationMs);
+    final totalSize = _audios.fold<int>(0, (s, a) => s + a.size);
 
-  Widget _buildAudioCard(int totalDur, int totalSize, bool isPro) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: AppTheme.softShadow,
+      ),
+      child: Column(
+        children: [
+          InkWell(
+            onTap: _converting ? null : _pickAudio,
+            borderRadius: BorderRadius.circular(14),
+            child: Row(
               children: [
-                const Icon(Icons.audiotrack_rounded, color: AppTheme.accentPink),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text('Audio', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFFFEEF2),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.library_music_rounded, color: AppTheme.accentPink, size: 22),
                 ),
-                FilledButton.tonalIcon(
-                  onPressed: _converting ? null : _pickAudio,
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: Text(_audios.isEmpty ? 'Select Audio' : 'Add'),
-                ),
-              ],
-            ),
-            if (_audios.isEmpty) ...[
-              const SizedBox(height: 8),
-              Text(
-                isPro
-                    ? 'Select one or multiple audio files (MP3, AAC, M4A, WAV, OGG).'
-                    : 'Free: unlimited videos • up to 10 min audio each • PRO for 10+ hours',
-                style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-              ),
-            ] else ...[
-              const SizedBox(height: 10),
-              ..._audios.asMap().entries.map((entry) {
-                final i = entry.key;
-                final a = entry.value;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Row(
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                            Text(
-                              '${EngineService.formatDuration(a.durationMs)}  •  ${EngineService.formatSize(a.size)}',
-                              style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
-                            ),
-                          ],
-                        ),
+                      Text(
+                        _audios.isEmpty ? 'Select audio' : '${_audios.length} audio file${_audios.length > 1 ? 's' : ''} selected',
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
                       ),
-                      IconButton(
-                        icon: const Icon(Icons.close_rounded, size: 18),
-                        onPressed: _converting ? null : () => setState(() => _audios.removeAt(i)),
+                      const SizedBox(height: 2),
+                      Text(
+                        _audios.isEmpty
+                            ? 'MP3, M4A, WAV, OGG, FLAC…'
+                            : '${EngineService.formatDuration(totalDur)}  •  ${EngineService.formatSize(totalSize)}',
+                        style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary),
                       ),
                     ],
                   ),
-                );
-              }),
-              if (_audios.length > 1)
-                Text(
-                  '${_audios.length} audio files  •  ${EngineService.formatDuration(totalDur)}  •  ${EngineService.formatSize(totalSize)}',
-                  style: const TextStyle(fontSize: 12, color: AppTheme.accentOrange, fontWeight: FontWeight.w600),
                 ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildImageCard(bool isPro) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.image_rounded, color: AppTheme.accentOrange),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text('Background', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                ),
-                if (_images.isNotEmpty)
-                  TextButton(
-                    onPressed: _converting ? null : () => setState(() => _images.clear()),
-                    child: const Text('Clear'),
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: AppTheme.surfaceAlt,
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                FilledButton.tonalIcon(
-                  onPressed: _converting ? null : _pickImages,
-                  icon: const Icon(Icons.photo_library_rounded, size: 18),
-                  label: Text(_images.isEmpty ? 'Choose Image' : (isPro ? 'Add' : 'Change')),
+                  child: const Icon(Icons.chevron_right_rounded, color: AppTheme.textSecondary),
                 ),
               ],
             ),
-            if (_images.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              SizedBox(
-                height: 60,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _images.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 8),
-                  itemBuilder: (_, i) {
-                    final path = _images[i].cachePath;
-                    return Stack(
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: path != null && File(path).existsSync()
-                              ? Image.file(File(path), width: 60, height: 60, fit: BoxFit.cover)
-                              : Container(width: 60, height: 60, color: AppTheme.surfaceAlt),
-                        ),
-                        Positioned(
-                          right: 2,
-                          top: 2,
-                          child: GestureDetector(
-                            onTap: () => setState(() => _images.removeAt(i)),
-                            child: Container(
-                              decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
-                              padding: const EdgeInsets.all(2),
-                              child: const Icon(Icons.close, size: 14),
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-              if (_images.length > 1) ...[
-                const SizedBox(height: 10),
-                Row(
+          ),
+          if (_audios.isNotEmpty) ...[
+            const Divider(height: 22, color: AppTheme.border),
+            ..._audios.asMap().entries.map((entry) {
+              final i = entry.key;
+              final a = entry.value;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
                   children: [
-                    const Text('Slideshow timing', style: TextStyle(fontSize: 13)),
-                    const Spacer(),
-                    Text('${_settings.slideSeconds}s per image', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12)),
+                    const Icon(Icons.audiotrack_rounded, size: 17, color: AppTheme.accentPink),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${a.name} (${EngineService.formatDuration(a.durationMs)})',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.close_rounded, size: 18, color: AppTheme.textSecondary),
+                      onPressed: _converting ? null : () => setState(() => _audios.removeAt(i)),
+                    ),
                   ],
                 ),
-                Slider(
-                  value: _settings.slideSeconds.toDouble().clamp(3, 120),
-                  min: 3,
-                  max: 120,
-                  divisions: 39,
-                  onChanged: (v) {
-                    setState(() => _settings.slideSeconds = v.round());
-                    _saveSettings();
-                  },
-                ),
-              ],
-            ],
+              );
+            }),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                hintText: 'Output file name',
+                suffixText: '.mp4',
+              ),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
 
-  Widget _buildOutputNameCard() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: TextField(
-          controller: _nameCtrl,
-          decoration: const InputDecoration(
-            labelText: 'Output File Name',
-            hintText: 'my_video',
-            suffixText: '.mp4',
-          ),
-        ),
+  Widget _buildSettingsCard() {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: AppTheme.softShadow,
       ),
-    );
-  }
-
-  Widget _buildSettingsCard(bool isPro) {
-    return Card(
-      child: ExpansionTile(
-        initiallyExpanded: true,
-        shape: const Border(),
-        title: const Text('Settings', style: TextStyle(fontWeight: FontWeight.w700)),
-        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _chipRow('Aspect Ratio', ['16:9', '9:16', '1:1'], _settings.aspect, (v) {
-            setState(() => _settings.aspect = v);
-            _saveSettings();
-          }),
-          const SizedBox(height: 10),
-          _chipRow('Quality', ['small', 'balanced', 'hd', 'fullhd'], _settings.quality, (v) {
-            setState(() => _settings.quality = v);
-            _saveSettings();
-          }),
-          const SizedBox(height: 10),
-          _chipRow('Fill Mode', ['blur', 'fill', 'fit'], _settings.fillMode, (v) {
-            setState(() => _settings.fillMode = v);
-            _saveSettings();
-          }),
-          const SizedBox(height: 10),
           Row(
             children: [
-              const Text('FPS', style: TextStyle(fontSize: 13)),
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEAF2FF),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: const Icon(Icons.tune_rounded, color: Color(0xFF3B82F6), size: 20),
+              ),
+              const SizedBox(width: 10),
+              const Text('Settings', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
               const Spacer(),
-              Text('${_settings.fps} fps • 1 = smallest', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEAF2FF),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.crop_landscape_rounded, size: 14, color: Color(0xFF3B82F6)),
+                    const SizedBox(width: 4),
+                    Text(
+                      _settings.resolutionLabel,
+                      style: const TextStyle(color: Color(0xFF3B82F6), fontWeight: FontWeight.w700, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
-          Slider(
-            value: _settings.fps.toDouble(),
-            min: 1,
-            max: 5,
-            divisions: 4,
-            onChanged: (v) {
-              setState(() => _settings.fps = v.round());
-              _saveSettings();
-            },
+          const SizedBox(height: 18),
+          const Text('ASPECT RATIO', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppTheme.textSecondary, letterSpacing: 0.8)),
+          const SizedBox(height: 10),
+          Row(
+            children: ['16:9', '9:16', '1:1'].map((a) {
+              final sel = _settings.aspect == a;
+              return Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(right: a == '1:1' ? 0 : 8),
+                  child: GestureDetector(
+                    onTap: () {
+                      setState(() => _settings.aspect = a);
+                      _save();
+                    },
+                    child: Container(
+                      height: 44,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        gradient: sel ? AppTheme.brandGradient : null,
+                        color: sel ? null : AppTheme.surfaceAlt,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Text(
+                        a,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                          color: sel ? Colors.white : AppTheme.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
           ),
+          const SizedBox(height: 18),
+          Row(
+            children: const [
+              Text('QUALITY', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppTheme.textSecondary, letterSpacing: 0.8)),
+              Spacer(),
+              Icon(Icons.workspace_premium_outlined, size: 14, color: Color(0xFFE6A100)),
+              SizedBox(width: 4),
+              Text('1080p is PRO', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary, fontWeight: FontWeight.w600)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: const [
+              ('small', 'Small'),
+              ('balanced', 'Balanced'),
+              ('hd', 'HD'),
+              ('fullhd', '1080p'),
+            ].map((item) {
+              final sel = _settings.quality == item.$1;
+              return Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(right: item.$1 == 'fullhd' ? 0 : 8),
+                  child: GestureDetector(
+                    onTap: () {
+                      setState(() => _settings.quality = item.$1);
+                      _save();
+                    },
+                    child: Container(
+                      height: 44,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: sel ? AppTheme.darkPill : AppTheme.surfaceAlt,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Text(
+                        item.$2,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                          color: sel ? Colors.white : AppTheme.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 18),
+          const Text('BACKGROUND', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppTheme.textSecondary, letterSpacing: 0.8)),
+          const SizedBox(height: 10),
+          Row(
+            children: const [
+              ('blur', 'Blur'),
+              ('fill', 'Fill'),
+              ('fit', 'Fit'),
+            ].map((item) {
+              final sel = _settings.fillMode == item.$1;
+              return Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(right: item.$1 == 'fit' ? 0 : 8),
+                  child: GestureDetector(
+                    onTap: () {
+                      setState(() => _settings.fillMode = item.$1);
+                      _save();
+                    },
+                    child: Container(
+                      height: 44,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: sel ? AppTheme.darkPill : AppTheme.surfaceAlt,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Text(
+                        item.$2,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                          color: sel ? Colors.white : AppTheme.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 14),
           Row(
             children: [
-              const Text('Background Dim', style: TextStyle(fontSize: 13)),
-              const Spacer(),
-              Text('${_settings.dim}%', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+              const Icon(Icons.brightness_6_outlined, size: 19, color: AppTheme.textSecondary),
+              const SizedBox(width: 8),
+              const Text('Darken', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppTheme.textSecondary)),
+              Expanded(
+                child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    activeTrackColor: AppTheme.teal,
+                    inactiveTrackColor: AppTheme.surfaceAlt,
+                    thumbColor: Colors.white,
+                    overlayColor: AppTheme.teal.withValues(alpha: 0.15),
+                  ),
+                  child: Slider(
+                    value: _settings.dim.toDouble(),
+                    min: 0,
+                    max: 80,
+                    divisions: 16,
+                    onChanged: (v) {
+                      setState(() => _settings.dim = v.round());
+                      _save();
+                    },
+                  ),
+                ),
+              ),
+              Text('${_settings.dim}%', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
             ],
           ),
-          Slider(
-            value: _settings.dim.toDouble(),
-            min: 0,
-            max: 80,
-            divisions: 16,
-            onChanged: (v) {
-              setState(() => _settings.dim = v.round());
-              _saveSettings();
-            },
+          const Divider(height: 20, color: AppTheme.border),
+          Row(
+            children: [
+              const Icon(Icons.music_note_rounded, size: 20, color: AppTheme.textSecondary),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Show music icon', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
+                    Text('Only when no custom image is used', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                  ],
+                ),
+              ),
+              Switch(
+                value: _settings.showMusicIcon,
+                activeTrackColor: AppTheme.teal,
+                activeThumbColor: Colors.white,
+                onChanged: (v) {
+                  setState(() => _settings.showMusicIcon = v);
+                  _save();
+                },
+              ),
+            ],
           ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Show music icon (when no image)', style: TextStyle(fontSize: 13)),
-            value: _settings.showMusicIcon,
-            onChanged: (v) {
-              setState(() => _settings.showMusicIcon = v);
-              _saveSettings();
-            },
+          const Divider(height: 20, color: AppTheme.border),
+          Row(
+            children: [
+              const Icon(Icons.speed_rounded, size: 20, color: AppTheme.textSecondary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Frame rate', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
+                    Text('${_settings.fps} fps • 1 = smallest', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                  ],
+                ),
+              ),
+              Row(
+                children: [1, 2, 5].map((f) {
+                  final sel = _settings.fps == f;
+                  return Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: GestureDetector(
+                      onTap: () {
+                        setState(() => _settings.fps = f);
+                        _save();
+                      },
+                      child: Container(
+                        width: 44,
+                        height: 40,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: sel ? AppTheme.darkPill : AppTheme.surfaceAlt,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          '$f',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: sel ? Colors.white : AppTheme.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
           ),
         ],
       ),
@@ -748,246 +1043,527 @@ class _ConvertScreenState extends State<ConvertScreen> {
   }
 
   Widget _buildProToolsCard(bool isPro) {
-    final active = _settings.proToolsInUse;
-    return Card(
-      child: ExpansionTile(
-        shape: const Border(),
-        title: Row(
-          children: [
-            const Text('PRO Tools', style: TextStyle(fontWeight: FontWeight.w700)),
-            const SizedBox(width: 8),
-            if (active.isNotEmpty)
-              Text('(${active.length} on)', style: const TextStyle(fontSize: 12, color: AppTheme.accentOrange)),
-          ],
-        ),
-        subtitle: Text(
-          isPro
-              ? 'Branding is saved and applied to every video.'
-              : 'Preview is live. Activate PRO to render with these.',
-          style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-        ),
-        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: AppTheme.softShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextField(
-            controller: _titleCtrl,
-            decoration: const InputDecoration(labelText: 'Title caption'),
-            onChanged: (v) {
-              setState(() => _settings.title = v);
-              _saveSettings();
-            },
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _subtitleCtrl,
-            decoration: const InputDecoration(labelText: 'Subtitle'),
-            onChanged: (v) {
-              setState(() => _settings.subtitle = v);
-              _saveSettings();
-            },
-          ),
-          const SizedBox(height: 8),
-          _chipRow('Caption Position', ['top', 'center', 'bottom'], _settings.captionPosition, (v) {
-            setState(() => _settings.captionPosition = v);
-            _saveSettings();
-          }),
-          const Divider(height: 24, color: AppTheme.border),
-          TextField(
-            controller: _wmCtrl,
-            decoration: const InputDecoration(labelText: 'Watermark text (e.g. @yourchannel)'),
-            onChanged: (v) {
-              setState(() => _settings.watermarkText = v);
-              _saveSettings();
-            },
-          ),
-          const SizedBox(height: 8),
-          _chipRow('Watermark Position', ['tl', 'tr', 'bl', 'br', 'center'], _settings.watermarkPosition, (v) {
-            setState(() => _settings.watermarkPosition = v);
-            _saveSettings();
-          }),
           Row(
             children: [
-              const Text('Watermark Opacity', style: TextStyle(fontSize: 13)),
-              const Spacer(),
-              Text('${_settings.watermarkOpacity}%', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
-            ],
-          ),
-          Slider(
-            value: _settings.watermarkOpacity.toDouble(),
-            min: 10,
-            max: 100,
-            divisions: 9,
-            onChanged: (v) {
-              setState(() => _settings.watermarkOpacity = v.round());
-              _saveSettings();
-            },
-          ),
-          const Divider(height: 24, color: AppTheme.border),
-          Row(
-            children: [
-              const Text('Logo overlay', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-              const Spacer(),
-              if (_settings.logoUri.isNotEmpty)
-                TextButton(
-                  onPressed: () {
-                    setState(() {
-                      _settings.logoUri = '';
-                      _settings.logoPath = '';
-                    });
-                    _saveSettings();
-                  },
-                  child: const Text('Remove'),
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF8E1),
+                  borderRadius: BorderRadius.circular(11),
                 ),
-              FilledButton.tonal(
-                onPressed: _pickLogo,
-                child: Text(_settings.logoUri.isEmpty ? 'Choose PNG logo' : 'Change logo'),
+                child: const Icon(Icons.workspace_premium_outlined, color: Color(0xFFE6A100), size: 20),
               ),
+              const SizedBox(width: 10),
+              const Text('PRO Tools', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+              const Spacer(),
+              if (!isPro)
+                GestureDetector(
+                  onTap: widget.onOpenLicense,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: AppTheme.darkPill,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Text('Unlock', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+                  ),
+                ),
             ],
           ),
-          if (_settings.logoUri.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            _chipRow('Logo Position', ['tl', 'tr', 'bl', 'br'], _settings.logoPosition, (v) {
-              setState(() => _settings.logoPosition = v);
-              _saveSettings();
-            }),
-            const SizedBox(height: 8),
-            _chipRow('Logo Size', ['small', 'medium', 'large'], _settings.logoSize, (v) {
-              setState(() => _settings.logoSize = v);
-              _saveSettings();
-            }),
-          ],
-          const Divider(height: 24, color: AppTheme.border),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Intro card', style: TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: const Text('Show intro before the audio', style: TextStyle(fontSize: 12)),
-            value: _settings.introEnabled,
-            onChanged: (v) {
-              setState(() => _settings.introEnabled = v);
-              _saveSettings();
-            },
+          const SizedBox(height: 10),
+          Text(
+            isPro
+                ? 'Branding is saved and applied to every video.'
+                : 'Preview is live. Activate PRO to render with these.',
+            style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary),
           ),
-          if (_settings.introEnabled) ...[
-            TextField(
-              controller: _introTitleCtrl,
-              decoration: const InputDecoration(labelText: 'Intro Title'),
-              onChanged: (v) {
-                _settings.introTitle = v;
-                _saveSettings();
-              },
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _introSubCtrl,
-              decoration: const InputDecoration(labelText: 'Intro Subtitle'),
-              onChanged: (v) {
-                _settings.introSubtitle = v;
-                _saveSettings();
-              },
-            ),
-            Slider(
-              value: _settings.introSeconds.toDouble(),
-              min: 1,
-              max: 15,
-              divisions: 14,
-              label: '${_settings.introSeconds}s',
-              onChanged: (v) {
-                setState(() => _settings.introSeconds = v.round());
-                _saveSettings();
-              },
-            ),
-          ],
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Outro card', style: TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: const Text('Show outro after the audio', style: TextStyle(fontSize: 12)),
-            value: _settings.outroEnabled,
-            onChanged: (v) {
-              setState(() => _settings.outroEnabled = v);
-              _saveSettings();
-            },
+          const SizedBox(height: 14),
+          _proRow(
+            icon: Icons.title_rounded,
+            iconBg: const Color(0xFFEAF2FF),
+            iconColor: const Color(0xFF3B82F6),
+            title: 'Title caption',
+            status: (_settings.title.isEmpty && _settings.subtitle.isEmpty) ? 'Off' : _settings.title.ifEmpty('Subtitle on'),
+            onTap: _openCaptionSheet,
           ),
-          if (_settings.outroEnabled) ...[
-            TextField(
-              controller: _outroTitleCtrl,
-              decoration: const InputDecoration(labelText: 'Outro Title'),
-              onChanged: (v) {
-                _settings.outroTitle = v;
-                _saveSettings();
-              },
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _outroSubCtrl,
-              decoration: const InputDecoration(labelText: 'Outro Subtitle'),
-              onChanged: (v) {
-                _settings.outroSubtitle = v;
-                _saveSettings();
-              },
-            ),
-            Slider(
-              value: _settings.outroSeconds.toDouble(),
-              min: 1,
-              max: 15,
-              divisions: 14,
-              label: '${_settings.outroSeconds}s',
-              onChanged: (v) {
-                setState(() => _settings.outroSeconds = v.round());
-                _saveSettings();
-              },
-            ),
-          ],
+          _proRow(
+            icon: Icons.branding_watermark_rounded,
+            iconBg: const Color(0xFFFFEEF2),
+            iconColor: AppTheme.accentPink,
+            title: 'Text watermark',
+            status: _settings.watermarkText.isEmpty ? 'Off' : _settings.watermarkText,
+            onTap: _openWatermarkSheet,
+          ),
+          _proRow(
+            icon: Icons.image_rounded,
+            iconBg: const Color(0xFFE6F9F5),
+            iconColor: AppTheme.teal,
+            title: 'Logo overlay',
+            status: _settings.logoUri.isEmpty ? 'Off' : '${_settings.logoPosition.toUpperCase()} • ${_settings.logoSize}',
+            onTap: _openLogoSheet,
+          ),
+          _proRow(
+            icon: Icons.play_circle_filled_rounded,
+            iconBg: const Color(0xFFE8F8EE),
+            iconColor: const Color(0xFF16A34A),
+            title: 'Intro card',
+            status: _settings.introEnabled ? '${_settings.introSeconds}s • ${_settings.introTitle.ifEmpty('Default')}' : 'Off',
+            onTap: () => _openCardSheet(isOutro: false),
+          ),
+          _proRow(
+            icon: Icons.stop_circle_rounded,
+            iconBg: const Color(0xFFFFF3E0),
+            iconColor: AppTheme.accentOrange,
+            title: 'Outro card',
+            status: _settings.outroEnabled ? '${_settings.outroSeconds}s • ${_settings.outroTitle.ifEmpty('Default')}' : 'Off',
+            onTap: () => _openCardSheet(isOutro: true),
+          ),
+          _proRow(
+            icon: Icons.collections_rounded,
+            iconBg: const Color(0xFF7C4DFF),
+            iconColor: Colors.white,
+            title: 'Slideshow timing',
+            status: '${_settings.slideSeconds}s per image',
+            statusColor: const Color(0xFF7C4DFF),
+            showDivider: false,
+            onTap: _openSlideshowSheet,
+          ),
         ],
       ),
     );
   }
 
-  Widget _chipRow(String label, List<String> options, String current, ValueChanged<String> onPick) {
+  Widget _proRow({
+    required IconData icon,
+    required Color iconBg,
+    required Color iconColor,
+    required String title,
+    required String status,
+    Color? statusColor,
+    bool showDivider = true,
+    required VoidCallback onTap,
+  }) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          children: options.map((o) {
-            final selected = o == current;
-            return ChoiceChip(
-              label: Text(o.toUpperCase(), style: const TextStyle(fontSize: 12)),
-              selected: selected,
-              selectedColor: AppTheme.accentPink.withValues(alpha: 0.25),
-              onSelected: (_) => onPick(o),
-            );
-          }).toList(),
+        InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 11),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(color: iconBg, borderRadius: BorderRadius.circular(12)),
+                  child: Icon(icon, color: iconColor, size: 20),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
+                      const SizedBox(height: 2),
+                      Text(
+                        status,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5, color: statusColor ?? AppTheme.textSecondary, fontWeight: FontWeight.w500),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(color: AppTheme.surfaceAlt, borderRadius: BorderRadius.circular(10)),
+                  child: const Icon(Icons.chevron_right_rounded, size: 19, color: AppTheme.textSecondary),
+                ),
+              ],
+            ),
+          ),
         ),
+        if (showDivider) const Divider(height: 1, color: AppTheme.border),
       ],
     );
   }
 
-  Widget _buildConvertButton(bool isPro) {
-    return SizedBox(
-      height: 54,
-      child: DecoratedBox(
+  Widget _buildGradientCta() {
+    return GestureDetector(
+      onTap: _converting ? null : _handleMainCta,
+      child: Container(
+        height: 54,
         decoration: BoxDecoration(
           gradient: _converting ? null : AppTheme.brandGradient,
           color: _converting ? AppTheme.surfaceAlt : null,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(28),
+          boxShadow: [
+            BoxShadow(
+              color: AppTheme.accentPink.withValues(alpha: 0.30),
+              blurRadius: 16,
+              offset: const Offset(0, 6),
+            ),
+          ],
         ),
-        child: ElevatedButton.icon(
-          onPressed: _converting ? null : _startConvert,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.transparent,
-            shadowColor: Colors.transparent,
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          ),
-          icon: Icon(_converting ? Icons.hourglass_top_rounded : Icons.movie_creation_rounded),
-          label: Text(
-            _converting ? 'Working… $_percent%' : 'Convert Now',
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              _converting
+                  ? Icons.hourglass_top_rounded
+                  : (_audios.isEmpty ? Icons.library_music_rounded : Icons.bolt_rounded),
+              color: _converting ? AppTheme.textSecondary : Colors.white,
+              size: 20,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              _converting
+                  ? 'Working… $_percent%'
+                  : (_audios.isEmpty ? 'Select Audio' : 'Convert Now'),
+              style: TextStyle(
+                color: _converting ? AppTheme.textSecondary : Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openCaptionSheet() {
+    final tCtrl = TextEditingController(text: _settings.title);
+    final sCtrl = TextEditingController(text: _settings.subtitle);
+    String pos = _settings.captionPosition;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setM) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Title caption', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 14),
+              TextField(controller: tCtrl, decoration: const InputDecoration(hintText: 'Title')),
+              const SizedBox(height: 10),
+              TextField(controller: sCtrl, decoration: const InputDecoration(hintText: 'Subtitle')),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                children: ['top', 'center', 'bottom'].map((p) => ChoiceChip(
+                  label: Text(p.toUpperCase()),
+                  selected: pos == p,
+                  onSelected: (_) => setM(() => pos = p),
+                )).toList(),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: FilledButton(
+                  onPressed: () {
+                    setState(() {
+                      _settings.title = tCtrl.text;
+                      _settings.subtitle = sCtrl.text;
+                      _settings.captionPosition = pos;
+                    });
+                    _save();
+                    Navigator.pop(ctx);
+                  },
+                  child: const Text('Save'),
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
+
+  void _openWatermarkSheet() {
+    final wCtrl = TextEditingController(text: _settings.watermarkText);
+    String pos = _settings.watermarkPosition;
+    int op = _settings.watermarkOpacity;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setM) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Text watermark', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 14),
+              TextField(controller: wCtrl, decoration: const InputDecoration(hintText: 'Watermark text (e.g. @yourchannel)')),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                children: ['tl', 'tr', 'bl', 'br', 'center'].map((p) => ChoiceChip(
+                  label: Text(p.toUpperCase()),
+                  selected: pos == p,
+                  onSelected: (_) => setM(() => pos = p),
+                )).toList(),
+              ),
+              Slider(
+                value: op.toDouble(),
+                min: 10,
+                max: 100,
+                divisions: 9,
+                label: '$op%',
+                onChanged: (v) => setM(() => op = v.round()),
+              ),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: FilledButton(
+                  onPressed: () {
+                    setState(() {
+                      _settings.watermarkText = wCtrl.text;
+                      _settings.watermarkPosition = pos;
+                      _settings.watermarkOpacity = op;
+                    });
+                    _save();
+                    Navigator.pop(ctx);
+                  },
+                  child: const Text('Save'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openLogoSheet() {
+    String pos = _settings.logoPosition;
+    String size = _settings.logoSize;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setM) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Logo overlay', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.tonal(
+                      onPressed: () async {
+                        await _pickLogo();
+                        setM(() {});
+                      },
+                      child: Text(_settings.logoUri.isEmpty ? 'Choose PNG logo' : 'Change logo'),
+                    ),
+                  ),
+                  if (_settings.logoUri.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    TextButton(
+                      onPressed: () {
+                        setState(() {
+                          _settings.logoUri = '';
+                          _settings.logoPath = '';
+                        });
+                        _save();
+                        Navigator.pop(ctx);
+                      },
+                      child: const Text('Remove'),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                children: ['tl', 'tr', 'bl', 'br'].map((p) => ChoiceChip(
+                  label: Text(p.toUpperCase()),
+                  selected: pos == p,
+                  onSelected: (_) => setM(() => pos = p),
+                )).toList(),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: ['small', 'medium', 'large'].map((s) => ChoiceChip(
+                  label: Text(s.toUpperCase()),
+                  selected: size == s,
+                  onSelected: (_) => setM(() => size = s),
+                )).toList(),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: FilledButton(
+                  onPressed: () {
+                    setState(() {
+                      _settings.logoPosition = pos;
+                      _settings.logoSize = size;
+                    });
+                    _save();
+                    Navigator.pop(ctx);
+                  },
+                  child: const Text('Save'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openCardSheet({required bool isOutro}) {
+    bool enabled = isOutro ? _settings.outroEnabled : _settings.introEnabled;
+    int secs = isOutro ? _settings.outroSeconds : _settings.introSeconds;
+    final tCtrl = TextEditingController(text: isOutro ? _settings.outroTitle : _settings.introTitle);
+    final sCtrl = TextEditingController(text: isOutro ? _settings.outroSubtitle : _settings.introSubtitle);
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setM) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(isOutro ? 'Outro card' : 'Intro card', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(isOutro ? 'Show outro after the audio' : 'Show intro before the audio'),
+                value: enabled,
+                onChanged: (v) => setM(() => enabled = v),
+              ),
+              TextField(controller: tCtrl, decoration: const InputDecoration(hintText: 'Title')),
+              const SizedBox(height: 10),
+              TextField(controller: sCtrl, decoration: const InputDecoration(hintText: 'Subtitle')),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  const Text('Length'),
+                  Expanded(
+                    child: Slider(
+                      value: secs.toDouble(),
+                      min: 1,
+                      max: 15,
+                      divisions: 14,
+                      onChanged: (v) => setM(() => secs = v.round()),
+                    ),
+                  ),
+                  Text('${secs}s', style: const TextStyle(fontWeight: FontWeight.w700)),
+                ],
+              ),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: FilledButton(
+                  onPressed: () {
+                    setState(() {
+                      if (isOutro) {
+                        _settings.outroEnabled = enabled;
+                        _settings.outroSeconds = secs;
+                        _settings.outroTitle = tCtrl.text;
+                        _settings.outroSubtitle = sCtrl.text;
+                      } else {
+                        _settings.introEnabled = enabled;
+                        _settings.introSeconds = secs;
+                        _settings.introTitle = tCtrl.text;
+                        _settings.introSubtitle = sCtrl.text;
+                      }
+                    });
+                    _save();
+                    Navigator.pop(ctx);
+                  },
+                  child: const Text('Save'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openSlideshowSheet() {
+    int secs = _settings.slideSeconds;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setM) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Slideshow timing', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  const Text('Seconds per image'),
+                  const Spacer(),
+                  Text('${secs}s', style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF7C4DFF))),
+                ],
+              ),
+              Slider(
+                value: secs.toDouble().clamp(3, 120),
+                min: 3,
+                max: 120,
+                divisions: 39,
+                onChanged: (v) => setM(() => secs = v.round()),
+              ),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: FilledButton(
+                  onPressed: () {
+                    setState(() => _settings.slideSeconds = secs);
+                    _save();
+                    Navigator.pop(ctx);
+                  },
+                  child: const Text('Save'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+extension on String {
+  String ifEmpty(String fallback) => trim().isEmpty ? fallback : this;
 }
